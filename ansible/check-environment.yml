@@ -1,0 +1,89 @@
+---
+- name: Проверка окружения Infrastructure Lab
+  hosts: lab
+  gather_facts: false
+
+  vars:
+    project_dir: "{{ playbook_dir }}/.."
+
+  tasks:
+    - name: Проверить Python
+      ansible.builtin.command: python3 --version
+      register: python_result
+      changed_when: false
+
+    - name: Проверить Git
+      ansible.builtin.command: git --version
+      register: git_result
+      changed_when: false
+
+    - name: Проверить доступ к Docker Engine
+      ansible.builtin.command: docker info
+      changed_when: false
+
+    - name: Проверить Docker Compose
+      ansible.builtin.command: docker compose version
+      register: compose_result
+      changed_when: false
+
+    - name: Найти файл проекта
+      ansible.builtin.stat:
+        path: "{{ project_dir }}/compose.yaml"
+      register: compose_file
+
+    - name: Проверить файл проекта
+      ansible.builtin.assert:
+        that:
+          - compose_file.stat.exists
+          - compose_file.stat.isreg
+        success_msg: "Файл compose.yaml найден."
+        fail_msg: "Файл compose.yaml не найден или это не обычный файл."
+
+    - name: Проверить конфигурацию Docker Compose
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - config
+          - --quiet
+        chdir: "{{ project_dir }}"
+      changed_when: false
+
+    - name: Проверить API Infrastructure Lab
+      ansible.builtin.uri:
+        url: http://localhost:8080/health
+        method: GET
+        return_content: true
+        status_code: 200
+      register: api_health
+
+    - name: Проверить ответ API
+      ansible.builtin.assert:
+        that:
+          - api_health.json.status == 'ok'
+        success_msg: "API доступен и сообщает, что работает."
+        fail_msg: "API вернул неожиданный статус."
+
+    - name: Проверить готовность приложения
+      ansible.builtin.uri:
+        url: http://localhost:8080/ready
+        method: GET
+        return_content: true
+        status_code: 200
+      register: api_ready
+
+    - name: Проверить готовность базы данных
+      ansible.builtin.assert:
+        that:
+          - api_ready.json.status == 'ready'
+          - api_ready.json.database == 'ok'
+        success_msg: "Приложение и база данных готовы."
+        fail_msg: "Приложение или база данных не готовы."
+
+    - name: Показать результат
+      ansible.builtin.debug:
+        msg:
+          - "{{ python_result.stdout }}"
+          - "{{ git_result.stdout }}"
+          - "Docker Engine доступен"
+          - "{{ compose_result.stdout }}"
